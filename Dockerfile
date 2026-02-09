@@ -1,28 +1,43 @@
-FROM php:8.2.12-apache
+FROM php:8.2-cli
 
-WORKDIR /var/www
+# Dependências do sistema
+RUN apt-get update && apt-get install -y \
+    git \
+    curl \
+    zip \
+    unzip \
+    sqlite3 \
+    libsqlite3-dev \
+    libmariadb-dev \
+    && docker-php-ext-install pdo pdo_mysql pdo_sqlite
 
-RUN apt-get update -y && apt-get install -y \
-    zip unzip \
-    git curl \ 
-    libpng-dev \
-    libonig-dev \
-    libxml2-dev \
-    && docker-php-ext-install \
-    pdo_mysql \
-    mbstring exif \
-    pcntl bcmath gd
-
-# Instalar Composer
+# Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
-# Define o diretório de trabalho
+# Node.js 20 (forma correta)
+RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && apt-get install -y nodejs
 
-# Copiar os ficheiros do projeto
+WORKDIR /var/www/html
+
+# Copiar projeto
 COPY . .
 
-RUN  docker-php-ext-install gettext intl pdo_mysql gd
-# Define permissões
-RUN chown -R www-data:www-data /var/www \
-    && chmod -R 775 /var/www/storage /var/www/bootstrap/cache
+# Permissões Laravel
+RUN chown -R www-data:www-data storage bootstrap/cache database \
+    && chmod -R 775 storage bootstrap/cache
 
+# Dependências do Laravel + Build Frontend
+RUN composer install --no-dev --optimize-autoloader \
+    && npm install \
+    && npm run build || true
+
+EXPOSE 8080
+
+# Comandos de inicialização
+CMD php artisan config:clear && \
+    php artisan route:clear && \
+    php artisan view:clear && \
+    php artisan cache:clear && \
+    php artisan migrate --force && \
+    php -S 0.0.0.0:${PORT:-8080} -t public
